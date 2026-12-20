@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import subprocess  # nosec B404: git is called with argument lists, never a shell
+import fnmatch
 from pathlib import Path
 
 from . import detectors as d
@@ -114,26 +115,47 @@ def scan_content(path: str, data: bytes, where: str, mine: list[str], all_emails
     return out
 
 
-def scan_repo(repo: Path, mine: list[str], all_emails: bool = True, history: bool = True) -> list[Finding]:
-    findings = scan_identities(repo, mine)
+def excluded(path: str, patterns: list[str]) -> bool:
+    path = path.replace("\\", "/")
+    return any(fnmatch.fnmatch(path, p) or fnmatch.fnmatch(path, p.rstrip("/") + "/*") for p in patterns)
+
+
+def load_ignore(root: Path) -> list[str]:
+    """Patterns from .selfdoxignore at the repo or folder root (gitignore-style globs, # comments)."""
+    f = root / ".selfdoxignore"
+    if not f.is_file():
+        return []
+    return [ln.strip() for ln in f.read_text(encoding="utf-8").splitlines() if ln.strip() and not ln.startswith("#")]
+
+
+def scan_repo(repo: Path, mine: list[str], all_emails: bool = True, history: bool = True,
+              exclude: list[str] | None = None) -> list[Finding]:
+    exclude = [*(exclude or []), *load_ignore(repo)]
+    findings = scan_identities(repo, mine)        # commit identities are never excluded
     if history:
         for path, oid, data in iter_blobs(repo):
-            findings += scan_content(path, data, f"{path} (blob {oid})", mine, all_emails)
+            if not excluded(path, exclude):
+                findings += scan_content(path, data, f"{path} (blob {oid})", mine, all_emails)
     else:
         for rel in git(repo, "ls-files", "-z").split(b"\0"):
             if rel:
                 p = repo / rel.decode("utf-8", "replace")
+                if excluded(rel.decode("utf-8", "replace"), exclude):
+                    continue
                 if p.is_file() and p.stat().st_size <= MAX_BLOB:
                     findings += scan_content(str(rel.decode()), p.read_bytes(), str(rel.decode()), mine, all_emails)
     return findings
 
 
-def scan_dir(root: Path, mine: list[str], all_emails: bool = True) -> list[Finding]:
+def scan_dir(root: Path, mine: list[str], all_emails: bool = True, exclude: list[str] | None = None) -> list[Finding]:
     """Plain folder (not a repo): scan files on disk, skipping .git."""
+    exclude = [*(exclude or []), *load_ignore(root)]
     out: list[Finding] = []
     for p in sorted(root.rglob("*")):
         if ".git" in p.parts or not p.is_file() or p.is_symlink() or p.stat().st_size > MAX_BLOB:
             continue
-        rel = str(p.relative_to(root))
+        rel = p.relative_to(root).as_posix()
+        if excluded(rel, exclude):
+            continue
         out += scan_content(rel, p.read_bytes(), rel, mine, all_emails)
     return out

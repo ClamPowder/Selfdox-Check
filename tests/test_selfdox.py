@@ -205,3 +205,27 @@ def test_github_account_scan():
 def test_github_fetch_refuses_other_hosts():
     with pytest.raises(ValueError):
         github.default_fetch()("https://evil.example/x")
+
+
+def test_exclude_and_selfdoxignore(repo, capsys):
+    commit(repo, {"tests/fixture.txt": "/home/samplep/x", "src/app.py": "p = '/home/realuser/app'"},
+           name="ClamPowder", email="1+ClamPowder@users.noreply.github.com")
+    hits = lambda **kw: {f.where.split(" (")[0] for f in gitscan.scan_repo(repo, [], **kw)}
+    assert hits() == {"tests/fixture.txt", "src/app.py"}
+    assert hits(exclude=["tests/"]) == {"src/app.py"}
+    (repo / ".selfdoxignore").write_text("# fixtures\ntests/*\n")
+    assert hits() == {"src/app.py"}
+    commit(repo, {"a": "1"}, email="leak@gmail.com", name="X")
+    assert any(f.kind == "commit-identity" for f in gitscan.scan_repo(repo, [], exclude=["*"]))   # identities never skipped
+
+
+def test_github_redirects_stay_on_github():
+    import urllib.error, urllib.request
+    h = github._GitHubOnlyRedirects()
+    req = urllib.request.Request("https://api.github.com/repos/a/b", headers={"Authorization": "Bearer t"})
+    with pytest.raises(urllib.error.HTTPError):
+        h.redirect_request(req, None, 301, "Moved", {}, "https://evil.example/x")
+    ok = h.redirect_request(req, None, 301, "Moved", {}, "https://api.github.com/repositories/1")
+    assert ok.full_url.startswith("https://api.github.com/") and ok.has_header("Authorization")
+    gist = h.redirect_request(req, None, 302, "Found", {}, "https://gist.githubusercontent.com/x/raw")
+    assert not gist.has_header("Authorization")

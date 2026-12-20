@@ -15,6 +15,21 @@ from . import gitscan
 from .findings import Finding
 
 API = "https://api.github.com"
+ALLOWED = ("https://api.github.com/", "https://gist.githubusercontent.com/")
+
+
+class _GitHubOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects (renamed repos) but never off GitHub."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(ALLOWED):
+            raise urllib.error.HTTPError(newurl, code, f"refusing redirect to {newurl}", headers, fp)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and not newurl.startswith(API):
+            new.remove_header("Authorization")               # the token only ever goes to api.github.com
+        return new
+
+
+_OPENER = urllib.request.build_opener(_GitHubOnlyRedirects)
 Fetch = Callable[[str], object]
 
 FIX_PROFILE = "Edit or clear it at github.com/settings/profile."
@@ -29,14 +44,14 @@ class RateLimited(RuntimeError):
 
 def default_fetch(token: str | None = None) -> Fetch:
     def fetch(url: str):
-        if not url.startswith(("https://api.github.com/", "https://gist.githubusercontent.com/")):
+        if not url.startswith(ALLOWED):
             raise ValueError(f"refusing to fetch {url}")       # only ever talk to GitHub
         req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json",
                                                    "User-Agent": "selfdox-check", "X-GitHub-Api-Version": "2022-11-28"})
         if token and url.startswith(API):
             req.add_header("Authorization", f"Bearer {token}")
         try:
-            with urllib.request.urlopen(req, timeout=20) as r:  # nosec B310: scheme and host checked above
+            with _OPENER.open(req, timeout=20) as r:  # nosec B310: scheme and host checked above and on redirect
                 body = r.read(20_000_000)
         except urllib.error.HTTPError as e:
             if e.code in (403, 429) and e.headers.get("X-RateLimit-Remaining") == "0":

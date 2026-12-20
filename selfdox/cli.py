@@ -84,6 +84,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--github", metavar="USER", help="also scan this GitHub account's public footprint")
     ap.add_argument("--me", action="append", metavar="VALUE", help="your name, email, phone, handle (repeatable)")
     ap.add_argument("--me-file", type=Path, help="file of identifiers, one per line (default ~/.config/selfdox/me.txt)")
+    ap.add_argument("--exclude", action="append", default=[], metavar="GLOB",
+                    help="skip file contents matching this path glob, e.g. 'tests/*' (repeatable; also read from .selfdoxignore)")
     ap.add_argument("--head-only", action="store_true", help="scan only current files, not every version in history")
     ap.add_argument("--no-emails", action="store_true", help="don't report other email addresses found in files")
     ap.add_argument("--commit-pages", type=int, default=3, help="GitHub: pages of 100 commits per repo (default 3)")
@@ -106,10 +108,10 @@ def main(argv: list[str] | None = None) -> int:
             print(f"error: {p} doesn't exist", file=sys.stderr)
             return 2
         if gitscan.is_repo(p):
-            findings += gitscan.scan_repo(p, mine, not a.no_emails, history=not a.head_only)
+            findings += gitscan.scan_repo(p, mine, not a.no_emails, history=not a.head_only, exclude=a.exclude)
             notes.append(f"{p}: {'current files' if a.head_only else 'all commits and every file version'} scanned")
         else:
-            findings += gitscan.scan_dir(p, mine, not a.no_emails)
+            findings += gitscan.scan_dir(p, mine, not a.no_emails, exclude=a.exclude)
             notes.append(f"{p}: folder scanned (not a git repo)")
     if a.github:
         try:
