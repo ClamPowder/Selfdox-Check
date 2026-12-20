@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "selfdox-check"
+version = "0.1.0"
+description = "Find where your identity leaks from git history, files and your GitHub account."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+selfdox-check = "selfdox.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["selfdox*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
