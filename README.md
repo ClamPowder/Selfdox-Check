@@ -40,6 +40,7 @@ Exit code is `1` if anything medium or high is found, so it works as a CI or pre
 | Option | |
 |---|---|
 | `--github USER` | Scan the account's profile, GPG keys, public push events, commits in its repos and gists |
+| `--exclude GLOB` | Skip file contents matching a path glob, e.g. `tests/*` (repeatable). Patterns in a `.selfdoxignore` at the repo root are read too. Commit identities are always checked |
 | `--head-only` | Current files only (fast); history is the default |
 | `--min-severity medium` | Hide low findings |
 | `--commit-pages N` | GitHub: pages of 100 commits per repo (default 3). Clone big repos and scan them locally instead |
